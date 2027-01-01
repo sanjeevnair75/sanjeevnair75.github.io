@@ -14,6 +14,7 @@ import urllib.request
 import urllib.parse
 import urllib.error
 import re
+import ssl
 import html as html_lib
 import json
 import io
@@ -191,9 +192,18 @@ def is_watchlist_suspect(text):
 # SCRAPER
 # ======================================================================
 
+# The court's server needs legacy TLS renegotiation, which OpenSSL 3 refuses by
+# default. Allow only that; certificate checks stay on.
+SSL_CTX = ssl.create_default_context()
+SSL_CTX.options |= getattr(ssl, 'OP_LEGACY_SERVER_CONNECT', 0x4)
+
+
 def make_opener():
     cj = CookieJar()
-    opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj))
+    opener = urllib.request.build_opener(
+        urllib.request.HTTPCookieProcessor(cj),
+        urllib.request.HTTPSHandler(context=SSL_CTX),
+    )
     opener.addheaders = [
         ('User-Agent', USER_AGENT),
         ('Accept', 'text/html,application/xhtml+xml,application/xml;q=0.9'),
@@ -296,7 +306,7 @@ def extract_pdf_text(pdf_url):
         return ''
     try:
         req = urllib.request.Request(pdf_url, headers={'User-Agent': USER_AGENT})
-        with urllib.request.urlopen(req, timeout=PDF_TIMEOUT) as response:
+        with urllib.request.urlopen(req, timeout=PDF_TIMEOUT, context=SSL_CTX) as response:
             content_length = response.headers.get('Content-Length')
             if content_length and int(content_length) > PDF_MAX_BYTES:
                 return ''
